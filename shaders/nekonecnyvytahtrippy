@@ -1,0 +1,82 @@
+//## IMAGE ch=-,-,-,-
+const float TAU = 6.28318530718;
+
+mat2 rot(float a) {
+    float c = cos(a), s = sin(a);
+    return mat2(c, s, -s, c);
+}
+
+// Osa výtahu není přímka.
+vec2 rail(float z) {
+    return vec2(0.55 * sin(z * 0.29) + 0.19 * sin(z * 0.71),
+                0.42 * cos(z * 0.23) - 0.15 * sin(z * 0.53));
+}
+
+vec3 ink(float h) {
+    return 0.54 + 0.44 * cos(TAU * (h + vec3(0.00, 0.32, 0.59)));
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (2.0 * fragCoord - iResolution.xy) / iResolution.y;
+    float t = iTime;
+    float eye = t * 0.83;
+    vec2 origin = rail(eye);
+    vec2 look = (rail(eye + 3.0) - origin) / 3.0;
+    if (iMouse.z > 0.0) {
+        look += 0.38 * (2.0 * iMouse.xy / iResolution.xy - 1.0);
+    }
+
+    vec2 ray = rot(0.09 * sin(t * 0.24)) * uv * 0.83 + look;
+    vec3 col = vec3(0.011, 0.019, 0.038);
+
+    // Malířův algoritmus: nejdřív nejvzdálenější papír.
+    for (int i = 27; i >= 0; --i) {
+        float id = floor(eye) + 1.0 + float(i);
+        float z = id - eye;
+        vec2 p = origin + z * ray - rail(id);
+        float twist = 0.34 * id + 0.52 * sin(0.41 * id - t * 0.56);
+        p = rot(twist) * p;
+
+        // V každém patře jinak složená clona: 3 až 7 listů.
+        float n = 3.0 + mod(id, 5.0);
+        float sector = TAU / n;
+        float a = atan(p.y, p.x + 1e-7);
+        float blade = floor(a / sector + 0.5);
+        float b = a - blade * sector;
+        vec2 q = length(p) * vec2(cos(b), sin(b));
+
+        float breath = sin(0.83 * id - t * 0.91);
+        float lip = 1.34 + 0.18 * breath;
+        // Nesouměrný záhyb: jedna strana listu překrývá druhou.
+        float crease = q.y - 0.28 * q.x + 0.19 * breath;
+        float d = q.x - lip - 0.31 * abs(crease);
+        float px = max(0.001, 1.7 * z / iResolution.y);
+        float paper = smoothstep(-px, px, d);
+
+        float side = smoothstep(-px, px, crease);
+        float h = 0.056 * id + 0.11 * cos(blade * sector)
+                + 0.18 * side + 0.018 * t;
+        vec3 sheet = ink(h) * mix(0.28, 0.85, side);
+
+        // V papíru jsou měděné vodivé dráhy. Světlo po nich běží k hraně.
+        float track = abs(fract(d * 3.2 + 0.16 * abs(crease)) - 0.5);
+        float wire = 1.0 - smoothstep(0.018, 0.018 + 3.2 * px, track);
+        float current = pow(0.5 + 0.5 * cos(7.0 * crease - 2.4 * t + id), 8.0);
+        sheet += wire * vec3(1.0, 0.58, 0.21) * (0.16 + current);
+        sheet += 0.32 * exp(-18.0 * abs(crease)) * ink(h + 0.35);
+        sheet *= 0.72 + 0.28 * exp(-max(d, 0.0));
+
+        float fog = exp(-0.067 * z);
+        sheet = mix(vec3(0.046, 0.025, 0.095), sheet, fog);
+        vec3 layer = mix(col, sheet, paper);
+        layer += fog * vec3(0.65, 0.91, 1.0)
+               * exp(-abs(d) / (0.024 + px));
+
+        // Clona těsně u kamery zmizí plynule, ne skokem.
+        col = mix(col, layer, smoothstep(0.02, 0.40, z));
+    }
+
+    col *= 1.0 / (1.0 + 0.17 * dot(uv, uv));
+    col = 1.0 - exp(-1.48 * col);
+    fragColor = vec4(pow(col, vec3(0.82)), 1.0);
+}

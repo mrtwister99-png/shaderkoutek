@@ -1,0 +1,168 @@
+//## IMAGE ch=-,-,-,-
+//https://iquilezles.org/articles/palettes/
+vec3 palette( float t ) {
+    vec3 a = vec3(0.5, 0.5, 0.5);
+    vec3 b = vec3(0.5, 0.5, 0.5);
+    vec3 c = vec3(1.0, 1.0, 1.0);
+    vec3 d = vec3(0.263,0.416,0.557);
+
+    return a + b*cos( 6.28318*(c*t+d) );
+}
+
+// Rotační matice ve 2D
+mat2 rot(float a) {
+    float s = sin(a), c = cos(a);
+    return mat2(c, -s, s, c);
+}
+
+// Signed Distance Function pro 3D krychli
+float sdBox(vec3 p, vec3 b) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+// Pseudo-náhodná funkce pro glitch efekt
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+// Scéna s nekonečnou trubkou a glitchujícími 3D krychlemi
+float map(vec3 p, float glitchTime) {
+    // Nekonečná trubka: cylindrická vzdálenost od osy Z + zvlnění stěn
+    float wave = sin(p.z * 1.5 - iTime * 3.0) * 0.18 + cos(atan(p.y, p.x) * 6.0 + iTime) * 0.08;
+    float tunnel = 1.65 + wave - length(p.xy);
+
+    // Opakování prostoru podél osy Z pro krychle uvnitř trubky
+    float cellSize = 2.6;
+    float id = floor(p.z / cellSize);
+    vec3 q = p;
+    q.z = mod(p.z, cellSize) - cellSize * 0.5;
+
+    // Glitch "problikávání" a rozhození pozice/rotace krychle
+    float glitchSeed = floor(iTime * 14.0) + id * 17.0;
+    float rnd = hash11(glitchSeed);
+    float isGlitching = step(0.72, rnd); // zhruba 28 % času krychle glitchnou
+
+    // Posun krychle po kružnici uvnitř trubky
+    float angle = id * 2.1 + iTime * 0.7;
+    vec2 orbit = vec2(cos(angle), sin(angle)) * 0.65;
+
+    if (isGlitching > 0.5) {
+        orbit += vec2(hash11(glitchSeed + 1.1) - 0.5, hash11(glitchSeed + 2.3) - 0.5) * 0.85;
+        q.z += (hash11(glitchSeed + 3.7) - 0.5) * 0.9;
+    }
+
+    q.xy -= orbit;
+
+    // 3D rotace krychle (při glitchi skokově cuká)
+    float rotSpeed = iTime * 1.4 + id;
+    if (isGlitching > 0.5) {
+        rotSpeed += hash11(glitchSeed + 4.9) * 6.2831;
+    }
+    q.xy *= rot(rotSpeed);
+    q.xz *= rot(rotSpeed * 0.8);
+
+    // Občasné rozdělení / zploštění krychle při glitchi
+    vec3 boxSize = vec3(0.28);
+    if (isGlitching > 0.5) {
+        boxSize.y *= 0.25 + hash11(glitchSeed + 5.5) * 1.4;
+    }
+
+    float box = sdBox(q, boxSize);
+
+    // Vrátíme nejbližší povrch (trubku nebo krychli)
+    return min(tunnel, box);
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
+    vec2 uv = (fragCoord * 2.0 - iResolution.xy) / iResolution.y;
+
+    // Horizontální glitch posuny po řádcích (scanline tear)
+    float tearBand = floor(uv.y * 18.0 + iTime * 25.0);
+    float tearRnd = hash11(tearBand + floor(iTime * 20.0));
+    if (tearRnd > 0.93) {
+        uv.x += (hash11(tearBand * 3.1 + iTime) - 0.5) * 0.22;
+    }
+
+    // Kamera letící nekonečnou trubkou vpřed
+    vec3 ro = vec3(
+        sin(iTime * 0.8) * 0.25,
+        cos(iTime * 0.6) * 0.25,
+        iTime * 4.0
+    );
+    vec3 rd = normalize(vec3(uv, 1.35));
+
+    // Raymarching smyčka
+    float t = 0.0;
+    float glow = 0.0;
+    bool hit = false;
+
+    for (int i = 0; i < 80; i++) {
+        vec3 p = ro + rd * t;
+        float d = map(p, iTime);
+
+        // Jemná záře kolem hran a průchodů
+        glow += 0.012 / (0.04 + abs(d));
+
+        if (d < 0.002) {
+            hit = true;
+            break;
+        }
+        if (t > 35.0) break;
+        t += max(abs(d) * 0.75, 0.01);
+    }
+
+    // Původní fraktálový vzor namapovaný na polární souřadnice trubky
+    float angle = atan(uv.y, uv.x) / 3.14159265;
+    float depthCoord = 2.5 / (abs(length(uv)) + 0.15) + iTime * 1.2;
+    vec2 tubeUV = vec2(angle * 2.0, depthCoord);
+    vec2 uv0 = tubeUV;
+
+    vec3 patternColor = vec3(0.0);
+    for (float i = 0.0; i < 4.0; i++) {
+        tubeUV = fract(tubeUV * 1.5) - 0.5;
+
+        float d = length(tubeUV) * exp(-length(uv0 * 0.35));
+        vec3 col = palette(length(uv0 * 0.35) + i * 0.4 + iTime * 0.4);
+
+        d = sin(d * 8.0 + iTime) / 8.0;
+        d = abs(d);
+        d = pow(0.01 / max(d, 0.0001), 1.2);
+
+        patternColor += col * d * 0.18;
+    }
+
+    vec3 finalColor = patternColor;
+
+    // Výpočet normály pro stínování 3D krychlí a stěn trubky
+    vec3 pHit = ro + rd * t;
+    vec2 e = vec2(0.002, 0.0);
+    vec3 n = normalize(vec3(
+        map(pHit + e.xyy, iTime) - map(pHit - e.xyy, iTime),
+        map(pHit + e.yxy, iTime) - map(pHit - e.yxy, iTime),
+        map(pHit + e.yyx, iTime) - map(pHit - e.yyx, iTime)
+    ));
+
+    float diff = max(dot(n, normalize(vec3(0.5, 0.8, -0.6))), 0.15);
+    vec3 surfCol = palette(pHit.z * 0.08 + iTime * 0.35 + dot(n, vec3(0.3)));
+
+    if (hit) {
+        finalColor = mix(finalColor, surfCol * diff * 1.4, 0.75);
+    }
+
+    // Přidání neonové záře a útlumu do dálky
+    finalColor += surfCol * glow * 0.22;
+    float fog = exp(-t * 0.055);
+    finalColor *= fog;
+
+    // Problikávající glitch záblesky přes obraz
+    float flashRnd = hash11(floor(iTime * 18.0));
+    if (flashRnd > 0.94) {
+        finalColor += vec3(0.15, 0.05, 0.25) * (flashRnd - 0.94) * 12.0;
+    }
+
+    fragColor = vec4(finalColor, 1.0);
+}

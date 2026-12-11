@@ -1,0 +1,13 @@
+{
+  "name": "Shader Lab",
+  "short_name": "Shader Lab",
+  "description": "Živý editor GLSL shaderů",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1b1b1b",
+  "theme_color": "#1b1b1b",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

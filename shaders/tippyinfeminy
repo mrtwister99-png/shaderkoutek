@@ -1,0 +1,75 @@
+//## IMAGE ch=-,-,-,-
+mat2 rot(float a){
+    float c = cos(a);
+    float s = sin(a);
+    return mat2(c, -s, s, c);
+}
+
+vec3 pal(float t){
+    return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
+}
+
+float sdBox(vec2 p, vec2 b){
+    vec2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float sdHex(vec2 p, float r){
+    vec3 k = vec3(-0.8660254, 0.5, 0.57735027);
+    p = abs(p);
+    p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
+    p -= vec2(clamp(p.x, -k.z * r, k.z * r), r);
+    return length(p) * sign(p.y);
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord){
+    vec2 uv = (fragCoord * 2.0 - iResolution.xy) / iResolution.y;
+    float t = iTime * 0.45;
+    vec2 mouse = iMouse.xy / iResolution.xy;
+
+    // pocet segmentu kaleidoskopu, mysi menis
+    float seg = 8.0;
+    if(length(iMouse.xy) > 0.0) seg = 5.0 + floor(mouse.x * 5.0);
+
+    // trippy warp
+    vec2 p = uv * 1.25;
+    p += 0.18 * vec2(sin(p.y * 2.5 + t * 1.8), cos(p.x * 2.5 - t * 1.8));
+
+    // kaleidoskop
+    float ang = atan(p.y, p.x);
+    float rad = length(p);
+    ang = mod(ang, 6.2831853 / seg);
+    ang = abs(ang - 3.14159265 / seg);
+    vec2 k = vec2(cos(ang), sin(ang)) * rad;
+
+    // tunel - zoom do stredu
+    k = k * 2.4 / (rad + 0.22);
+    k.x += t * 0.55;
+    k.y -= t * 0.18;
+
+    // bunky s geometrii
+    vec2 cell = floor(k);
+    vec2 f = fract(k) - 0.5;
+    float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+    f = rot(t * (h - 0.5) * 2.5 + h * 6.28318) * f;
+
+    float d;
+    if(h < 0.33) d = length(f) - 0.27;          // kruh
+    else if(h < 0.66) d = sdBox(f, vec2(0.26)); // ctverec
+    else d = sdHex(f, 0.30);                    // hexagon
+
+    // barva + glow
+    vec3 base = pal(h + rad * 0.6 - t * 0.25);
+    float glow = exp(-abs(d) * 7.0);
+    float outer = exp(-abs(d) * 2.5);
+    float core = smoothstep(0.02, 0.0, abs(d));
+
+    vec3 col = vec3(0.02, 0.0, 0.03);
+    col += base * outer * 0.35;
+    col += base * glow * (0.8 + 0.2 * sin(t * 3.0));
+    col += vec3(1.0) * core * 0.85;
+    col += base * exp(-rad * 3.0) * (0.5 + 0.5 * sin(t * 2.0)) * 0.4;
+
+    col *= 1.0 - dot(uv, uv) * 0.35;
+    fragColor = vec4(pow(col, vec3(0.85)), 1.0);
+}

@@ -1,0 +1,54 @@
+//## IMAGE ch=-,-,-,-
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+    vec2 uv = (fragCoord.xy * 2.0 - iResolution.xy) / iResolution.y;
+
+    float t = iTime;
+
+    // pixeliosis
+    float pixel = 120.0;
+    uv = floor(uv * pixel) / pixel;
+
+    // glitch distortion
+    uv.x += sin(uv.y * 30.0 + t * 5.0) * 0.03;
+    uv.y += cos(uv.x * 25.0 + t * 4.0) * 0.03;
+
+    vec3 col = vec3(0.0);
+
+    for(float i=1.0; i<12.0; i++)
+    {
+        vec2 p = uv;
+
+        p = abs(fract(p * i * 1.7 + t * 0.1) - 0.5);
+
+        float d = length(p);
+
+        col += 0.02 / abs(d - 0.2);
+
+        col.r += sin(d * 40.0 + t + i);
+        col.g += sin(d * 55.0 - t + i);
+        col.b += sin(d * 70.0 + i);
+    }
+
+    // RGB split
+    col.r += sin(uv.y * 400.0 + t * 12.0) * 0.15;
+    col.g += sin(uv.y * 410.0 + t * 12.0) * 0.15;
+    col.b += sin(uv.y * 420.0 + t * 12.0) * 0.15;
+
+    // hidden triangle
+    vec2 p = uv;
+    float tri =
+        max(
+            abs(p.x) * 0.866 + p.y * 0.5,
+            -p.y
+        );
+
+    float secret = smoothstep(0.02, 0.0, abs(tri - 0.25));
+
+    // objeví se jen občas
+    float blink = step(0.95, sin(t * 0.5));
+
+    col += vec3(1.0,0.0,1.0) * secret * blink;
+
+    fragColor = vec4(col,1.0);
+}

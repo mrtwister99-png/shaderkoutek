@@ -1,0 +1,124 @@
+//## IMAGE ch=N,-,-,-
+// NEJDRSNEJSI SHADER - GEOMETRIE + HALUZ + PIXEL + SCHOVANY GLITCH
+
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+mat2 rot(float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return mat2(c, -s, s, c);
+}
+
+float sdCircle(vec2 p, float r) {
+    return length(p) - r;
+}
+
+float sdEllipse(vec2 p, vec2 ab) {
+    float k0 = length(p / ab);
+    float k1 = length(p / (ab * ab));
+    return k0 * (k0 - 1.0) / k1;
+}
+
+float sdBox(vec2 p, vec2 b) {
+    vec2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float opSmoothUnion(float d1, float d2, float k) {
+    float h = clamp(0.5 + 0.5 * (d2 - d1) / k, 0.0, 1.0);
+    return mix(d2, d1, h) - k * h * (1.0 - h);
+}
+
+vec3 palette(float t) {
+    return 0.5 + 0.5 * cos(6.2831 * (t + vec3(0.0, 0.33, 0.67)));
+}
+
+// schovany kralicek, objevi se jen v glitch modu
+float sdBunny(vec2 p) {
+    float body = sdEllipse(p - vec2(0.0, -0.28), vec2(0.34, 0.42));
+    float head = sdCircle(p - vec2(0.0, 0.32), 0.28);
+    vec2 earL = rot(0.25) * (p - vec2(-0.14, 0.68));
+    vec2 earR = rot(-0.25) * (p - vec2(0.14, 0.68));
+    float eL = sdEllipse(earL, vec2(0.09, 0.28));
+    float eR = sdEllipse(earR, vec2(0.09, 0.28));
+    float b = opSmoothUnion(body, head, 0.08);
+    b = opSmoothUnion(b, eL, 0.05);
+    b = opSmoothUnion(b, eR, 0.05);
+    return b;
+}
+
+vec3 scene(vec2 p, float t) {
+    // GEOMETRIE: kaleidoskop, 6 segmentu
+    float seg = 6.0;
+    float ang = atan(p.y, p.x);
+    float rad = length(p);
+    ang = mod(ang, 6.2831853 / seg);
+    ang = abs(ang - 3.14159265 / seg);
+    vec2 kp = vec2(cos(ang), sin(ang)) * rad;
+    kp = rot(t * 0.15) * kp;
+
+    // mrizka boxu + pulzujici kruh
+    vec2 gp = kp * 2.5;
+    vec2 cell = fract(gp) - 0.5;
+    vec2 id = floor(gp);
+    float h = hash21(id + floor(t * 0.5));
+    float box = sdBox(cell, vec2(0.28 + 0.15 * h));
+    float circ = sdCircle(kp, 0.35 + 0.12 * sin(t * 2.0 + rad * 5.0));
+    float d = min(box, circ);
+
+    // HALUZ: vlny co to rozbijou
+    float wave = sin(kp.x * 10.0 + t * 3.0) * sin(kp.y * 10.0 - t * 2.0);
+    d += wave * 0.03;
+
+    vec3 col = palette(rad * 1.5 - t * 0.3 + d * 2.0 + h);
+    col += vec3(1.0, 0.4, 0.0) * 0.12 / (abs(d) * 20.0 + 0.2);
+    return col;
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord * 2.0 - iResolution.xy) / iResolution.y;
+    float t = iTime;
+
+    // SCHOVANY GLITCH, 3 triggery
+    // 1) auto burst kazdych cca 8 sekund
+    float autoBurst = step(0.92, fract(t * 0.12));
+    // 2) drzis mys
+    float mouseHeld = step(0.5, iMouse.z);
+    // 3) tajny roh, mys do leveho horniho rohu
+    float corner = (1.0 - step(80.0, iMouse.x)) * step(iResolution.y - 100.0, iMouse.y);
+    float secret = clamp(autoBurst + mouseHeld + corner, 0.0, 1.0);
+
+    // PIXELIOSOUS: normalne jemny, v secretu obri pixely
+    float px = mix(2.0, 11.0, secret);
+    vec2 puv = (floor(fragCoord / px) * px * 2.0 - iResolution.xy) / iResolution.y;
+
+    // GLITCH: utrhnuty pasy
+    float sliceHash = hash21(vec2(floor(puv.y * 30.0), floor(t * 18.0)));
+    if (sliceHash > 0.88) {
+        puv.x += (hash21(vec2(floor(t * 18.0), 5.0)) - 0.5) * 0.35;
+    }
+
+    // RGB split, v secretu brutalni
+    float shift = 0.015 + 0.09 * secret;
+    vec3 col;
+    col.r = scene(puv + vec2(shift, 0.0), t).r;
+    col.g = scene(puv, t).g;
+    col.b = scene(puv - vec2(shift, 0.0), t).b;
+
+    // SCHOVANY KRALICEK, invertnuty a glitchly
+    float b = sdBunny(puv * 1.15 + vec2(0.0, -0.05) + vec2(sin(t * 25.0) * 0.02 * secret, 0.0));
+    float bunnyMask = 1.0 - smoothstep(0.0, 0.02, b);
+    if (secret > 0.5) {
+        col = mix(col, vec3(1.0) - col + palette(t) * 0.8, bunnyMask);
+    }
+
+    // scanlines + sum + vinjetace
+    col *= 0.88 + 0.12 * sin(puv.y * 800.0);
+    col += (hash21(fragCoord + t) - 0.5) * 0.06 * (1.0 + secret * 2.0);
+    col *= 1.0 - dot(uv, uv) * 0.45;
+    col = mix(col, vec3(1.0), secret * 0.08 * sin(t * 50.0));
+
+    fragColor = vec4(col, 1.0);
+}

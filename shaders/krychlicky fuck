@@ -1,0 +1,118 @@
+//## IMAGE ch=-,-,-,-
+mat2 rot(float a) {
+    float s = sin(a), c = cos(a);
+    return mat2(c, -s, s, c);
+}
+
+// Jednoduchý generátor náhodného čísla z ID krychle (0.0 až 1.0)
+float hash(float n) {
+    return fract(sin(n * 127.1) * 43758.5453);
+}
+
+float sdBox(vec3 p, vec3 b) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+// Scéna: Sloup 20 krychliček na sobě
+// Vrací vec2: x = vzdálenost ke krychli, y = unikátní ID krychle (0 až 19)
+vec2 map(vec3 p) {
+    // Celá věž se pomalu otáčí a mírně sjíždí/vyjíždí, aby byly vidět všechny
+    p.xz *= rot(iTime * 0.5);
+    p.y += sin(iTime * 0.4) * 3.5; // Jemný pohyb kamery/věže nahoru a dolů
+    
+    float rozestup = 0.55; // Vzdálenost mezi středy krychliček
+    
+    // 1. Zjistíme ID krychle podle výšky (omezeno na 20 kusů: 0 až 19)
+    float id = clamp(round(p.y / rozestup), -10.0, 9.0);
+    
+    // 2. Posuneme souřadnice do středu této konkrétní buňky
+    vec3 q = p;
+    q.y -= id * rozestup;
+    
+    // Každá krychle může být malinko jinak natočená podle svého ID
+    q.xz *= rot(id * 0.35);
+    
+    // Nakreslíme samotnou krychličku (velikost 0.22, zaoblení hran 0.02)
+    float dist = sdBox(q, vec3(0.22)) - 0.02;
+    
+    return vec2(dist, id + 10.0); // ID převedeme na 0 až 19
+}
+
+vec3 getNormal(vec3 p) {
+    vec2 e = vec2(0.001, 0.0);
+    return normalize(vec3(
+        map(p + e.xyy).x - map(p - e.xyy).x,
+        map(p + e.yxy).x - map(p - e.yxy).x,
+        map(p + e.yyx).x - map(p - e.yyx).x
+    ));
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord )
+{
+    vec2 uv = (fragCoord * 2.0 - iResolution.xy) / iResolution.y;
+    
+    // Kamera trochu dál, aby bylo vidět hodně krychliček nad sebou
+    vec3 ro = vec3(0.0, 0.0, -5.5);
+    vec3 rd = normalize(vec3(uv, 1.2));
+    
+    float d = 0.0;
+    vec3 col = vec3(0.04, 0.04, 0.07); // Tmavé pozadí
+    vec3 neonZare = vec3(0.0);         // Záře kolem blikajících krychlí
+
+    // RAYMARCHING SMYČKA
+    for(int i = 0; i < 80; i++) {
+        vec3 p = ro + rd * d;
+        vec2 res = map(p);
+        float dist = res.x;
+        float id = res.y;
+        
+        // Náhodná hodnota (0.0 až 1.0) pevná pro každé ID krychle
+        float typ = hash(id);
+        
+        // Pokud má krychle typ > 0.72, je to NEONOVÁ blikající krychle!
+        if (typ > 0.72) {
+            // Rychlost a fáze blikání podle ID
+            float blik = 0.5 + 0.5 * sin(iTime * (4.0 + typ * 6.0) + id * 3.0);
+            blik = smoothstep(0.3, 0.9, blik); // Ostřejší blikání
+            
+            // Střídání neonově růžové a neonově azurové
+            vec3 neonBarva = (fract(typ * 10.0) > 0.5) ? vec3(1.0, 0.1, 0.6) : vec3(0.0, 0.9, 1.0);
+            
+            // Když paprsek letí těsně kolem neonové krychle, přidáme záři do okolí
+            neonZare += neonBarva * blik * (0.004 / (0.04 + abs(dist)));
+        }
+
+        d += dist * 0.8;
+        
+        if(dist < 0.001) {
+            vec3 normal = getNormal(p);
+            float light = max(dot(normal, normalize(vec3(1.0, 1.5, -1.0))), 0.15);
+            
+            if (typ > 0.72) {
+                // 1. NEONOVÁ BLIKAJÍCÍ KRYCHLE (svítí sama o sobě)
+                float blik = smoothstep(0.3, 0.9, 0.5 + 0.5 * sin(iTime * (4.0 + typ * 6.0) + id * 3.0));
+                vec3 neonBarva = (fract(typ * 10.0) > 0.5) ? vec3(1.0, 0.1, 0.6) : vec3(0.0, 0.9, 1.0);
+                col = mix(vec3(0.15), neonBarva * 1.6, blik);
+            } 
+            else if (typ > 0.35) {
+                // 2. BAREVNÁ KRYCHLE (zlatá, fialová nebo zelená)
+                vec3 barva = vec3(0.95, 0.6, 0.1); // Zlatooranžová
+                if (typ > 0.55) barva = vec3(0.3, 0.85, 0.4); // Smaragdová
+                col = barva * light;
+            } 
+            else {
+                // 3. OBYČEJNÁ TMAVĚ ŠEDÁ KRYCHLE
+                col = vec3(0.25, 0.27, 0.32) * light;
+            }
+            break;
+        }
+        
+        if (d > 20.0) break;
+    }
+    
+    // Přidáme neonovou záři (glow) přes celou scénu
+    col += neonZare;
+    
+    fragColor = vec4(col, 1.0);
+}

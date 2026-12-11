@@ -1,0 +1,129 @@
+//## IMAGE ch=-,-,-,-
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+mat2 rot(float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return mat2(c, -s, s, c);
+}
+
+vec3 palette(float t) {
+    vec3 a = vec3(0.5, 0.5, 0.5);
+    vec3 b = vec3(0.5, 0.5, 0.5);
+    vec3 c = vec3(1.0, 1.0, 1.0);
+    vec3 d = vec3(0.263, 0.416, 0.557);
+    return a + b * cos(6.28318 * (c * t + d));
+}
+
+vec3 renderScene(vec2 uv, float t, float glitchAmt) {
+    vec2 origUV = uv;
+
+    float angle = atan(uv.y, uv.x);
+    float radius = length(uv);
+    float segments = 6.0 + 2.0 * floor(sin(t * 0.5) * 1.5 + 1.5);
+    float segAngle = 6.28318 / segments;
+    angle = mod(angle, segAngle) - segAngle * 0.5;
+    angle = abs(angle);
+    uv = vec2(cos(angle), sin(angle)) * radius;
+
+    uv *= rot(t * 0.25 + radius * 1.8 * sin(t * 0.4));
+    vec2 z = uv;
+
+    vec3 col = vec3(0.0);
+
+    for (int i = 0; i < 6; i++) {
+        float fi = float(i);
+
+        z = abs(z) - (0.32 + 0.08 * sin(t * 1.3 + fi));
+        z *= rot(0.785398 + sin(t * 0.6 + fi * 0.7) * 0.35);
+        z *= 1.35;
+
+        if (glitchAmt > 0.35) {
+            float slice = floor(z.y * 12.0 + t * 20.0);
+            z.x += (hash11(slice + fi) - 0.5) * 0.25 * glitchAmt;
+        }
+
+        float dBox = max(abs(z.x), abs(z.y)) - 0.45;
+        float dCross = min(abs(z.x), abs(z.y));
+        float dRing = abs(length(z) - 0.55);
+
+        float wire = min(abs(dBox), min(dCross * 1.4, dRing));
+        float sharpLine = smoothstep(0.025, 0.002, wire);
+        float neonGlow = 0.006 / (wire + 0.004);
+
+        vec3 layerCol = palette(fi * 0.18 + radius * 1.4 - t * 0.35);
+        col += layerCol * (sharpLine * 0.9 + neonGlow * 0.35);
+    }
+
+    float polyN = 5.0;
+    float a = atan(origUV.y, origUV.x) + t * 0.8;
+    float r = 6.28318 / polyN;
+    float dPoly = cos(floor(0.5 + a / r) * r - a) * length(origUV);
+    float centerRings = abs(fract(dPoly * 14.0 - t * 2.5) - 0.5);
+    float laserGrid = smoothstep(0.06, 0.01, centerRings) * smoothstep(0.45, 0.05, radius);
+
+    col += palette(t * 0.5 + radius * 3.0) * laserGrid * 1.4;
+
+    return col;
+}
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    float t = iTime;
+
+    float timeStep = floor(t * 14.0);
+    float burst = step(0.72, hash11(timeStep));
+    float microJitter = step(0.88, hash11(floor(t * 45.0)));
+    float glitchAmt = clamp(burst * hash11(timeStep + 9.1) + microJitter * 0.5, 0.0, 1.0);
+
+    vec2 gUV = uv;
+    float rowId = floor(uv.y * (18.0 + 30.0 * hash11(timeStep)));
+    float rowRnd = hash11(rowId + timeStep * 3.7);
+    if (glitchAmt > 0.1 && rowRnd > (1.0 - glitchAmt * 0.55)) {
+        gUV.x += (hash11(rowId * 7.3 + timeStep) - 0.5) * 0.22 * glitchAmt;
+    }
+
+    vec2 blockId = floor(uv * vec2(8.0, 12.0));
+    float blockRnd = hash21(blockId + timeStep);
+    if (glitchAmt > 0.4 && blockRnd > 0.86) {
+        gUV += (vec2(hash21(blockId + 1.2), hash21(blockId + 5.7)) - 0.5) * 0.15;
+    }
+
+    float rLen = length(uv);
+    float aberration = 0.006 + 0.028 * glitchAmt + 0.008 * rLen * rLen;
+    vec2 dir = normalize(uv + vec2(0.0001)) * aberration;
+
+    float r = renderScene(gUV + dir, t, glitchAmt).r;
+    float g = renderScene(gUV, t, glitchAmt).g;
+    float b = renderScene(gUV - dir, t + 0.015, glitchAmt).b;
+    vec3 col = vec3(r, g, b);
+
+    float scanline = 0.9 + 0.1 * sin(fragCoord.y * 1.5 + t * 30.0);
+    col *= scanline;
+
+    if (glitchAmt > 0.85 && hash11(timeStep + 42.0) > 0.65) {
+        col = 1.0 - col;
+    }
+
+    float grain = (hash21(fragCoord + vec2(fract(t) * 100.0)) - 0.5) * 0.08;
+    col += grain;
+
+    col = 1.0 - exp(-col * 1.15);
+    col = pow(clamp(col, 0.0, 1.0), vec3(0.92));
+
+    float vig = 1.0 - dot(uv * 0.75, uv * 0.75);
+    col *= clamp(vig, 0.15, 1.0);
+
+    fragColor = vec4(col, 1.0);
+}
