@@ -6,7 +6,8 @@ $ndk = (Get-ChildItem "$sdk\ndk" | Where-Object { $_.Name -like '27.*' } | Selec
 $env:ANDROID_NDK_ROOT = $ndk
 $env:ANDROID_NDK_HOME = $ndk
 $env:CARGO_APK_RELEASE_KEYSTORE = "$PSScriptRoot\keystore\shaderlab.jks"
-$env:CARGO_APK_RELEASE_KEYSTORE_PASSWORD = "shaderlab123"
+# Heslo je v keystore\password.txt (slozka keystore se na GitHub neposila)
+$env:CARGO_APK_RELEASE_KEYSTORE_PASSWORD = (Get-Content "$PSScriptRoot\keystore\password.txt" -Raw -ErrorAction Stop).Trim()
 cargo apk2 build --release
 Copy-Item "$PSScriptRoot\target\release\apk\ShaderLab.apk" "$PSScriptRoot\ShaderLab.apk" -Force
 Write-Host "Hotovo: $PSScriptRoot\ShaderLab.apk" -ForegroundColor Green
